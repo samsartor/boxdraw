@@ -116,10 +116,10 @@
       x.at(i).at(j)
     }
     let inn_style;
-    if inn_cell == none {
-      none
-    } else {
+    if type(inn_cell) == array {
       inn_style = inn_cell.at(inn)
+    } else {
+      none
     }
 
     // Try to consume the incoming edge
@@ -281,8 +281,8 @@
 
 #let DEFAULT_STROKES = (
   T: (paint: black, thickness: 1pt),
-  R: (paint: red, thickness: 1pt),
-  L: (paint: blue, thickness: 1pt),
+  R: (paint: black, thickness: 1pt),
+  L: (paint: black, thickness: 1pt),
   B: (paint: black, thickness: 2pt),
 )
 
@@ -293,21 +293,24 @@
   cellw, cellh,
   // Styling for each line type
   strokes: DEFAULT_STROKES,
+  // Fill for closed rectangles
+  fill: none,
 ) = cetz.canvas({
-  import cetz.draw: *
-
   for (style, ..points) in w {
     let stroke = strokes.at(style)
-    line(
+    let closed = points.last() == points.first()
+    cetz.draw.line(
       ..points.map(((i, j)) => (j, -i)),
       stroke: stroke,
+      close: closed,
+      fill: if closed { fill } else { none },
     )
   }
   
   for (i, l) in x.enumerate() {
     for (j, c) in l.enumerate() {
       if type(c) == str {
-        content(
+        cetz.draw.content(
           ((j - 0.5)*cellw, -i*cellh),
           raw(c),
           anchor: "west",
@@ -323,19 +326,29 @@
   line-height: 1.5,
   sep: 2pt,
   strokes: DEFAULT_STROKES,
+  fill: none,
 ) = {
   let measured = measure(raw("oheartns"))
   let cellw = measured.width / 8
   let cellh = measured.height * line-height
   let parsed = boxdraw-parse(text, sep, cellw, cellh)
   if with == "cetz" {
-    boxdraw-cetz(parsed, cellw, cellh, strokes: strokes)
+    boxdraw-cetz(parsed, cellw, cellh, strokes: strokes, fill: fill)
   } else {
     assert(false, "Unknown drawing option: " + with)
   }
 }
 
-#show raw.where(lang: "boxdraw"): it => boxdraw(it.text)
+#show raw.where(lang: "boxdraw"): it => boxdraw(
+  it.text,
+  fill: luma(90%),
+  strokes: (
+    T: (paint: black, thickness: 1pt),
+    R: (paint: red, thickness: 1pt),
+    L: (paint: blue, thickness: 1pt),
+    B: (paint: black, thickness: 2pt),
+  )
+)
 #set text(size: 15pt)
 
 ```boxdraw
@@ -359,6 +372,13 @@
 
 ```boxdraw
 ┌───────────────────────────────────────┐
-│hoearsothoear    asnheoanrshensaheanhea│
+│hoearsothoearoheahoeasnoheaanranhoheaea│
 └───────────────────────────────────────┘
+```
+
+```boxdraw
+abcd
+e╬╬f
+g╬╬h
+ijkl
 ```
