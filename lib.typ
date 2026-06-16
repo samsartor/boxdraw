@@ -91,9 +91,13 @@
   next,
 ) = {
   let (di, dj, inn) = DIRS.at(out)
-  let (oi, oj) = if style == "R" { (0.5*dj*sep, -0.5*di*sep) }
+
+  let offset(out) = {
+    let (di, dj, inn) = DIRS.at(out)
+    if style == "R" { (0.5*dj*sep, -0.5*di*sep) }
     else if style == "L" { (-0.5*dj*sep, 0.5*di*sep) }
     else { (0pt, 0pt) }
+  }
 
   let nodes = ()
   while true {
@@ -122,19 +126,37 @@
     let consumed = _tryconsume(inn_style, style, true)
     if consumed == none {
       // We can't connect to the incoming edge, end at the halfway point.
+      let (oi, oj) = offset(out)
       nodes.push((i*cellh - 0.5*di*cellh + oi, j*cellw - 0.5*dj*cellw + oj))
       return (x, nodes);
     } else {
       x.at(i).at(j).at(inn) = consumed
     }
 
-    // Look at the outgoing edge.
-    let out_style = x.at(i).at(j).at(out);
+    // The relative directions we'd like to try
+    let rel_outs = if style == "R" { (1, 0, -1) }
+      else if style == "L" { (-1, 0, 1) }
+      else { (0, 1, -1) }
 
-    // Try to consume the incoming edge
-    let consumed = _tryconsume(out_style, style, false)
+    // Try to consume each outgoing edge
+    let consumed
+    let out_style
+    let next_out
+    for rel_out in rel_outs {
+      // Absolute direction
+      next_out = calc.rem-euclid(rel_out + out, 4)
+      // Look at the outgoing edge.
+      out_style = x.at(i).at(j).at(next_out)
+      consumed = _tryconsume(out_style, style, false)
+      if consumed != none {
+        // Found the direction we'd like to take
+        break
+      }
+    }
+
     if consumed == none {
-      // We can't connect to the outgoing edge, end at the center.
+      // There was no outgoing edge to connect to, end at the center.
+      let (oi, oj) = offset(out)
       if inn_style == upper(inn_style) {
         nodes.push((i*cellh + oi, j*cellw + oj))
       } else {
@@ -142,8 +164,25 @@
         nodes.push((i*cellh - 0.5*di*sep + oi, j*cellw - 0.5*dj*sep + oj))
       }
       return (x, nodes);
-    } else {
-      x.at(i).at(j).at(out) = consumed
+    }
+
+    // Mark the edge as consumed
+    x.at(i).at(j).at(next_out) = consumed
+
+    // We changed direction
+    if out != next_out {
+      // Figure out the corner offset
+      let (oi0, oj0) = offset(out)
+      let (oi1, oj1) = offset(next_out)
+      let oi = if calc.abs(oi0) > calc.abs(oi1) { oi0 } else { oi1 }
+      let oj = if calc.abs(oj0) > calc.abs(oj1) { oj0 } else { oj1 }
+
+      // Recalculate stuff
+      out = next_out
+      (di, dj, inn) = DIRS.at(out)
+
+      // Leave a corner node
+      nodes.push((i*cellh + oi, j*cellw + oj))
     }
   }
 }
