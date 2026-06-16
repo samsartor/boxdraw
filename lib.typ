@@ -52,6 +52,28 @@
 
 #let WSREGEX = regex("^\s$")
 
+#let _swaprl(style) = {
+  if style == "R" { "L" }
+  else if style == "L" { "R" }
+  else { style }
+}
+
+#let _tryconsume(found, expected, inn) = {
+  if found == none { return none }
+  let long = found == upper(found)
+  let rel_expected = if inn { _swaprl(expected) } else { expected }
+  if upper(found) == "D" {
+    let remaining = if rel_expected == "R" { "l" } 
+      else if rel_expected == "L" { "r" }
+      else { return none }
+    return if long { upper(remaining) } else { remaining }
+  } else if upper(found) == rel_expected {
+    "_"
+  } else {
+    none
+  }
+}
+
 #let _consumetoend(
   // The current grid
   x,
@@ -61,12 +83,18 @@
   style,
   // The direction to move in, index of LURD
   out,
-  // How much space to leave when ending short
+  // How much space between double lines
   sep,
+  // The grid cell sizes
+  cellw, cellh,
   // Whether to start with the next cell, or at the current cell
   next,
 ) = {
   let (di, dj, inn) = DIRS.at(out)
+  let (oi, oj) = if style == "R" { (0.5*dj*sep, -0.5*di*sep) }
+    else if style == "L" { (-0.5*dj*sep, 0.5*di*sep) }
+    else { (0pt, 0pt) }
+
   let nodes = ()
   while true {
     // Step forward
@@ -84,45 +112,55 @@
       x.at(i).at(j)
     }
     let inn_style;
-    let long = true;
     if inn_cell == none {
       none
     } else {
       inn_style = inn_cell.at(inn)
-      long = upper(inn_style) == inn_style;
-      inn_style = upper(inn_style);
     }
 
-    // If we can't connect to the incoming edge, end at the halfway point.
-    if inn_style != style {
-      nodes.push((i - di*0.5, j - dj*0.5))
+    // Try to consume the incoming edge
+    let consumed = _tryconsume(inn_style, style, true)
+    if consumed == none {
+      // We can't connect to the incoming edge, end at the halfway point.
+      nodes.push((i*cellh - 0.5*di*cellh + oi, j*cellw - 0.5*dj*cellw + oj))
       return (x, nodes);
+    } else {
+      x.at(i).at(j).at(inn) = consumed
     }
-
-    // Consume the incoming edge.
-    x.at(i).at(j).at(inn) = if long { "_" } else { "." }
 
     // Look at the outgoing edge.
-    let out_style = upper(x.at(i).at(j).at(out));
+    let out_style = x.at(i).at(j).at(out);
 
-    // If we can't connect to the outgoing edge, end at the center.
-    if out_style != style {
-      if long {
-        nodes.push((i, j))
+    // Try to consume the incoming edge
+    let consumed = _tryconsume(out_style, style, false)
+    if consumed == none {
+      // We can't connect to the outgoing edge, end at the center.
+      if inn_style == upper(inn_style) {
+        nodes.push((i*cellh + oi, j*cellw + oj))
       } else {
-        nodes.push((i - di*sep, j - dj*sep))
+        // Short edge, don't connect all the way
+        nodes.push((i*cellh - 0.5*di*sep + oi, j*cellw - 0.5*dj*sep + oj))
       }
       return (x, nodes);
+    } else {
+      x.at(i).at(j).at(out) = consumed
     }
-    
-    // Consume the outgoing edge.
-    x.at(i).at(j).at(out) = if long { "_" } else { "." }
   }
 }
 
-#let _consumeline(x, w, i, j, sep) = {
-  let d = 0
-  while d < 4 {
+#let _consumeline(
+  // The current grid
+  x,
+  // The current draw instructions
+  w, 
+  // The current coordinate
+  i, j,
+  // How much space between double lines
+  sep,
+  // The grid cell sizes
+  cellw, cellh,
+) = {
+  for d in range(4).rev() {
     // Load the current cell
     let cell = x.at(i).at(j)
     if type(cell) != array {
@@ -131,23 +169,34 @@
     let style = upper(cell.at(d))
     
     // Check if there is a line to make in this direction.
-    if style == "_" or style == "." {
-      // No, try again in another direction.
-      d += 1
-      continue
+    let styles = if style == "_" or style == "." {
+      ()
+    } else if style == "D" {
+      ("R", "L")
+    } else {
+      (style,)
     }
     
-    // Produce and store a contiguous line
-    let tail
-    let head
-    (x, tail) = _consumetoend(x, i, j, style, d, sep, true)
-    (x, head) = _consumetoend(x, i, j, style, calc.rem(d + 2, 4), sep, false)
-    w.push((style, ..head.rev(), ..tail))
+    // Produce and store contiguous lines
+    for style in styles {
+      let tail
+      let head
+      (x, tail) = _consumetoend(x, i, j, style, d, sep, cellw, cellh, true)
+      (x, head) = _consumetoend(x, i, j, _swaprl(style), calc.rem(d + 2, 4), sep, cellw, cellh, false)
+      w.push((style, ..head.rev(), ..tail))
+    }
   }
   return (x, w)
 }
   
-#let boxdraw-parse(txt, sep: 0.1) = {
+#let boxdraw-parse(
+  // The text to parse
+  txt,
+  // How much space between double lines
+  sep,
+  // The grid cell sizes
+  cellw, cellh,
+) = {
   let x = txt.split("\n").map(l => { 
     l.clusters().map(c => {
       if c.match(WSREGEX) != none {
@@ -169,7 +218,7 @@
     while j < x.at(i).len() {
       let c = x.at(i).at(j)
       if type(c) == array {
-          (x, w) = _consumeline(x, w, i, j, sep)
+          (x, w) = _consumeline(x, w, i, j, sep, cellw, cellh)
       } else if type(c) == str {
         let j_txt = j + 1
         while j_txt < x.at(i).len() {
@@ -191,53 +240,36 @@
   return (grid: x, draw: w)
 }
 
+#let DEFAULT_STROKES = (
+  T: (paint: black, thickness: 1pt),
+  R: (paint: red, thickness: 1pt),
+  L: (paint: blue, thickness: 1pt),
+  B: (paint: black, thickness: 2pt),
+)
+
 #let boxdraw-cetz(
+  // The parsed data to draw
   (grid: x, draw: w),
-  line_height: 1.5,
-  strokes: (
-    T: (paint: black, thickness: 1pt),
-    B: (paint: black, thickness: 2pt),
-    D: (paint: black, thickness: 1pt, double: 1pt),
-  )
+  // The grid cell sizes
+  cellw, cellh,
+  // Styling for each line type
+  strokes: DEFAULT_STROKES,
 ) = cetz.canvas({
   import cetz.draw: *
-  let measured = measure(raw("oheartns"))
-  let dx = measured.width / 8
-  let dy = measured.height * line_height
 
-  for (style, (i0, j0), (i1, j1)) in w {
+  for (style, ..points) in w {
     let stroke = strokes.at(style)
-    let double = stroke.remove("double", default: none)
-    if double == none {
-      line(
-        (j0 * dx, -i0 * dy),
-        (j1 * dx, -i1 * dy),
-        stroke: stroke,
-      )
-    } else {
-      let (tx, ty) = if j1 != j0 {
-        (0pt, double)
-      } else {
-        (double, 0pt)
-      }
-      line(
-        (j0 * dx + tx, -i0 * dy + ty),
-        (j1 * dx + tx, -i1 * dy + ty),
-        stroke: stroke,
-      )
-      line(
-        (j0 * dx - tx, -i0 * dy - ty),
-        (j1 * dx - tx, -i1 * dy - ty),
-        stroke: stroke,
-      )
-    }
+    line(
+      ..points.map(((i, j)) => (j, -i)),
+      stroke: stroke,
+    )
   }
   
   for (i, l) in x.enumerate() {
     for (j, c) in l.enumerate() {
       if type(c) == str {
         content(
-          ((j - 0.5) * dx, -i * dy),
+          ((j - 0.5)*cellw, -i*cellh),
           raw(c),
           anchor: "west",
         )
@@ -246,10 +278,19 @@
   }
 })
 
-#let boxdraw(text, with: "cetz", ..args) = {
-  let parsed = boxdraw-parse(text)
+#let boxdraw(
+  text,
+  with: "cetz",
+  line-height: 1.5,
+  sep: 2pt,
+  strokes: DEFAULT_STROKES,
+) = {
+  let measured = measure(raw("oheartns"))
+  let cellw = measured.width / 8
+  let cellh = measured.height * line-height
+  let parsed = boxdraw-parse(text, sep, cellw, cellh)
   if with == "cetz" {
-    boxdraw-cetz(parsed, ..args)
+    boxdraw-cetz(parsed, cellw, cellh, strokes: strokes)
   } else {
     assert(false, "Unknown drawing option: " + with)
   }
@@ -259,7 +300,7 @@
 #set text(size: 15pt)
 
 ```boxdraw
-════════
+═════
 ```
 
 ```boxdraw
