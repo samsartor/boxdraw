@@ -1,0 +1,17 @@
+[package]
+name = "boxdraw"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["Sam Sartor <me@samsartor.com>"]
+license = "MIT"
+description = "Render Unicode box-drawing diagrams in raw code blocks as seamless vector lines in PDF and HTML."
+repository = "https://github.com/samsartor/boxdraw"
+keywords = ["box-drawing", "diagram", "tree", "unicode", "cetz", "html"]
+categories = ["visualization", "components"]
+compiler = "0.14.0"
+exclude = [
+  "/assets",
+  "/docs",
+  "/examples",
+  "/.gitignore",
+]

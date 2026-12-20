@@ -1,60 +1,62 @@
 // =========================================================
-// BoxDraw library from https://github.com/samsartor/boxdraw
+// BoxDraw — Seamless vector rendering for Unicode box-drawing diagrams
+// https://github.com/samsartor/boxdraw
+//
+// Parsing algorithm adapted from https://github.com/MarkLodato/js-boxdrawing (MIT)
 // =========================================================
 
 #import "@preview/cetz:0.5.2"
 
-// Adapted from https://github.com/MarkLodato/js-boxdrawing
-#let CHARS =  (
-  // Left, Up, Right, Down
-  // _ long blank
-  // . short blank
-  // t/T short/long regular
-  // b/B short/long bold
-  // d/D short/long double
-  // l/L short/long left-side only
-  // r/R short/long right-side only
-  " ":"____",
-  "╴":"T___", "╸":"B___",
-  "╵":"_T__", "╹":"_B__",
-  "╶":"__T_", "╺":"__B_",
-  "╷":"___T", "╻":"___B",
-  "┘":"TT__", "┛":"BB__", "┙":"BT__", "┚":"TB__",
-  "─":"T_T_", "━":"B_B_", "╾":"B_T_", "╼":"T_B_",
-  "┐":"T__T", "┓":"B__B", "┑":"B__T", "┒":"T__B",
-  "└":"_TT_", "┗":"_BB_", "┖":"_BT_", "┕":"_TB_",
-  "│":"_T_T", "┃":"_B_B", "╿":"_B_T", "╽":"_T_B",
-  "┌":"__TT", "┏":"__BB", "┍":"__BT", "┎":"__TB",
-  "┴":"TTT_", "┻":"BBB_", "┵":"BTT_", "┸":"TBT_", "┶":"TTB_",
-  "┺":"TBB_", "┷":"BTB_", "┹":"BBT_",
-  "┤":"TT_T", "┫":"BB_B", "┥":"BT_T", "┦":"TB_T", "┧":"TT_B",
-  "┨":"TB_B", "┪":"BT_B", "┩":"BB_T",
-  "┬":"T_TT", "┳":"B_BB", "┭":"B_TT", "┮":"T_BT", "┰":"T_TB",
-  "┲":"T_BB", "┱":"B_TB", "┯":"B_BT",
-  "├":"_TTT", "┣":"_BBB", "┞":"_BTT", "┝":"_TBT", "┟":"_TTB",
-  "┢":"_TBB", "┠":"_BTB", "┡":"_BBT",
-  "┼":"TTTT", "╋":"BBBB", "┽":"BTTT", "╀":"TBTT", "┾":"TTBT", "╁":"TTTB",
-  "╊":"TBBB", "╈":"BTBB", "╉":"BBTB", "╇":"BBBT",
-  "╂":"TBTB", "┿":"BTBT", "╃":"BBTT", "╄":"TBBT", "╆":"TTBB", "╅":"BTTB",
-  "═":"D.D.", "║":".D.D",
-  "╝":"dd..", "╚":".dd.", "╔":"..dd", "╗":"d..d",
-  "╜":"TD._", "╘":"_TD.", "╓":"._TD", "╕":"D._T",
-  "╛":"DT_.", "╙":".DT_", "╒":"_.DT", "╖":"T_.D",
-  "╩":"ddd.", "╠":".ddd", "╦":"d.dd", "╣":"dd.d",
-  "╨":"TdT_", "╞":"_TdT", "╥":"T_Td", "╡":"dT_T",
-  "╧":"dtd.", "╟":".dtd", "╤":"d.dt", "╢":"td.d",
-  "╬":"dddd", "╪":"dtdt", "╫":"tdtd"
-
+/// Mapping from supported Unicode box-drawing characters (U+2500–U+256C) to
+/// their four edge descriptors in Left, Up, Right, Down (LURD) order:
+/// - `_` / `.`: long / short blank
+/// - `t` / `T`: short / long light (regular)
+/// - `b` / `B`: short / long heavy (bold)
+/// - `d` / `D`: short / long double
+/// - `l` / `L`: short / long left-side double line (used internally while consuming)
+/// - `r` / `R`: short / long right-side double line (used internally while consuming)
+#let CHARS = (
+  " ": "____",
+  "╴": "T___", "╸": "B___",
+  "╵": "_T__", "╹": "_B__",
+  "╶": "__T_", "╺": "__B_",
+  "╷": "___T", "╻": "___B",
+  "┘": "TT__", "┛": "BB__", "┙": "BT__", "┚": "TB__",
+  "─": "T_T_", "━": "B_B_", "╾": "B_T_", "╼": "T_B_",
+  "┐": "T__T", "┓": "B__B", "┑": "B__T", "┒": "T__B",
+  "└": "_TT_", "┗": "_BB_", "┖": "_BT_", "┕": "_TB_",
+  "│": "_T_T", "┃": "_B_B", "╿": "_B_T", "╽": "_T_B",
+  "┌": "__TT", "┏": "__BB", "┍": "__BT", "┎": "__TB",
+  "┴": "TTT_", "┻": "BBB_", "┵": "BTT_", "┸": "TBT_", "┶": "TTB_",
+  "┺": "TBB_", "┷": "BTB_", "┹": "BBT_",
+  "┤": "TT_T", "┫": "BB_B", "┥": "BT_T", "┦": "TB_T", "┧": "TT_B",
+  "┨": "TB_B", "┪": "BT_B", "┩": "BB_T",
+  "┬": "T_TT", "┳": "B_BB", "┭": "B_TT", "┮": "T_BT", "┰": "T_TB",
+  "┲": "T_BB", "┱": "B_TB", "┯": "B_BT",
+  "├": "_TTT", "┣": "_BBB", "┞": "_BTT", "┝": "_TBT", "┟": "_TTB",
+  "┢": "_TBB", "┠": "_BTB", "┡": "_BBT",
+  "┼": "TTTT", "╋": "BBBB", "┽": "BTTT", "╀": "TBTT", "┾": "TTBT", "╁": "TTTB",
+  "╊": "TBBB", "╈": "BTBB", "╉": "BBTB", "╇": "BBBT",
+  "╂": "TBTB", "┿": "BTBT", "╃": "BBTT", "╄": "TBBT", "╆": "TTBB", "╅": "BTTB",
+  "═": "D.D.", "║": ".D.D",
+  "╝": "dd..", "╚": ".dd.", "╔": "..dd", "╗": "d..d",
+  "╜": "TD._", "╘": "_TD.", "╓": "._TD", "╕": "D._T",
+  "╛": "DT_.", "╙": ".DT_", "╒": "_.DT", "╖": "T_.D",
+  "╩": "ddd.", "╠": ".ddd", "╦": "d.dd", "╣": "dd.d",
+  "╨": "TdT_", "╞": "_TdT", "╥": "T_Td", "╡": "dT_T",
+  "╧": "dtd.", "╟": ".dtd", "╤": "d.dt", "╢": "td.d",
+  "╬": "dddd", "╪": "dtdt", "╫": "tdtd",
 )
 
-#let DIRS = (
-  ( 0, -1, 2),
-  (-1,  0, 3),
-  ( 0,  1, 0),
-  ( 1, 0,  1),
+// Direction vectors (di, dj, opposite-edge-index) in L, U, R, D order.
+#let _DIRS = (
+  (0, -1, 2),
+  (-1, 0, 3),
+  (0, 1, 0),
+  (1, 0, 1),
 )
 
-#let WSREGEX = regex("^\s$")
+#let _WSREGEX = regex("^\s$")
 
 #let _swaprl(style) = {
   if style == "R" { "L" }
@@ -65,13 +67,13 @@
 #let _tryconsume(found, expected, inn) = {
   if found == none { return none }
   let long = found == upper(found)
-  let rel_expected = if inn { _swaprl(expected) } else { expected }
+  let rel-expected = if inn { _swaprl(expected) } else { expected }
   if upper(found) == "D" {
-    let remaining = if rel_expected == "R" { "l" } 
-      else if rel_expected == "L" { "r" }
+    let remaining = if rel-expected == "R" { "l" }
+      else if rel-expected == "L" { "r" }
       else { return none }
     return if long { upper(remaining) } else { remaining }
-  } else if upper(found) == rel_expected {
+  } else if upper(found) == rel-expected {
     "_"
   } else {
     none
@@ -79,28 +81,21 @@
 }
 
 #let _consumetoend(
-  // The current grid
   x,
-  // The current coordinate
   i, j,
-  // The current line style
   style,
-  // The direction to move in, index of LURD
   out,
-  // How much space between double lines
   sep,
-  // The grid cell sizes
   cellw, cellh,
-  // Whether to start with the next cell, or at the current cell
   next,
 ) = {
-  let (di, dj, inn) = DIRS.at(out)
+  let (di, dj, inn) = _DIRS.at(out)
 
   let offset(out) = {
-    let (di, dj, inn) = DIRS.at(out)
-    if style == "R" { (0.5*dj*sep, -0.5*di*sep) }
-    else if style == "L" { (-0.5*dj*sep, 0.5*di*sep) }
-    else { (0.0*sep, 0.0*sep) }
+    let (di, dj, inn) = _DIRS.at(out)
+    if style == "R" { (0.5 * dj * sep, -0.5 * di * sep) }
+    else if style == "L" { (-0.5 * dj * sep, 0.5 * di * sep) }
+    else { (0.0 * sep, 0.0 * sep) }
   }
 
   let nodes = ()
@@ -114,104 +109,89 @@
     }
 
     // Look at the incoming edge (if any)
-    let inn_cell = if i < 0 or i >= x.len() or j < 0 or j >= x.at(i).len() {
+    let inn-cell = if i < 0 or i >= x.len() or j < 0 or j >= x.at(i).len() {
       none
     } else {
       x.at(i).at(j)
     }
-    let inn_style;
-    if type(inn_cell) == array {
-      inn_style = inn_cell.at(inn)
+    let inn-style = if type(inn-cell) == array {
+      inn-cell.at(inn)
     } else {
       none
     }
 
     // Try to consume the incoming edge
-    let consumed = _tryconsume(inn_style, style, true)
+    let consumed = _tryconsume(inn-style, style, true)
     if consumed == none {
-      // We can't connect to the incoming edge, end at the halfway point.
+      // Cannot connect to the incoming edge; end at the cell boundary.
       let (oi, oj) = offset(out)
-      nodes.push((i*cellh - 0.5*di*cellh + oi, j*cellw - 0.5*dj*cellw + oj))
-      return (x, nodes);
+      nodes.push((i * cellh - 0.5 * di * cellh + oi, j * cellw - 0.5 * dj * cellw + oj))
+      return (x, nodes)
     } else {
       x.at(i).at(j).at(inn) = consumed
     }
 
-    // The relative directions we'd like to try
-    let rel_outs = if style == "R" { (1, 0, -1) }
+    // Relative outgoing directions to try in priority order
+    let rel-outs = if style == "R" { (1, 0, -1) }
       else if style == "L" { (-1, 0, 1) }
       else { (0, 1, -1) }
 
-    // Try to consume each outgoing edge
+    // Try to consume an outgoing edge
     let consumed
-    let out_style
-    let next_out
-    for rel_out in rel_outs {
-      // Absolute direction
-      next_out = calc.rem-euclid(rel_out + out, 4)
-      // Look at the outgoing edge.
-      out_style = x.at(i).at(j).at(next_out)
-      consumed = _tryconsume(out_style, style, false)
+    let out-style
+    let next-out
+    for rel-out in rel-outs {
+      next-out = calc.rem-euclid(rel-out + out, 4)
+      out-style = x.at(i).at(j).at(next-out)
+      consumed = _tryconsume(out-style, style, false)
       if consumed != none {
-        // Found the direction we'd like to take
         break
       }
     }
 
     if consumed == none {
-      // There was no outgoing edge to connect to, end at the center.
+      // No outgoing edge to connect to; end at the cell center (or short stop).
       let (oi, oj) = offset(out)
-      if inn_style == upper(inn_style) {
-        nodes.push((i*cellh + oi, j*cellw + oj))
+      if inn-style == upper(inn-style) {
+        nodes.push((i * cellh + oi, j * cellw + oj))
       } else {
-        // Short edge, don't connect all the way
-        nodes.push((i*cellh - 0.5*di*sep + oi, j*cellw - 0.5*dj*sep + oj))
+        nodes.push((i * cellh - 0.5 * di * sep + oi, j * cellw - 0.5 * dj * sep + oj))
       }
-      return (x, nodes);
+      return (x, nodes)
     }
 
-    // Mark the edge as consumed
-    x.at(i).at(j).at(next_out) = consumed
+    // Mark the outgoing edge as consumed
+    x.at(i).at(j).at(next-out) = consumed
 
-    // We changed direction
-    if out != next_out {
-      // Figure out the corner offset
+    // Record a corner node when direction changes
+    if out != next-out {
       let (oi0, oj0) = offset(out)
-      let (oi1, oj1) = offset(next_out)
+      let (oi1, oj1) = offset(next-out)
       let oi = if calc.abs(oi0) > calc.abs(oi1) { oi0 } else { oi1 }
       let oj = if calc.abs(oj0) > calc.abs(oj1) { oj0 } else { oj1 }
 
-      // Recalculate stuff
-      out = next_out
-      (di, dj, inn) = DIRS.at(out)
+      out = next-out
+      (di, dj, inn) = _DIRS.at(out)
 
-      // Leave a corner node
-      nodes.push((i*cellh + oi, j*cellw + oj))
+      nodes.push((i * cellh + oi, j * cellw + oj))
     }
   }
 }
 
 #let _consumeline(
-  // The current grid
   x,
-  // The current draw instructions
-  w, 
-  // The current coordinate
+  w,
   i, j,
-  // How much space between double lines
   sep,
-  // The grid cell sizes
   cellw, cellh,
 ) = {
   for d in range(4).rev() {
-    // Load the current cell
     let cell = x.at(i).at(j)
     if type(cell) != array {
       return (x, w)
     }
     let style = upper(cell.at(d))
-    
-    // Check if there is a line to make in this direction.
+
     let styles = if style == "_" or style == "." {
       ()
     } else if style == "D" {
@@ -219,8 +199,7 @@
     } else {
       (style,)
     }
-    
-    // Produce and store contiguous lines
+
     for style in styles {
       let tail
       let head
@@ -231,18 +210,32 @@
   }
   return (x, w)
 }
-  
+
+/// Parse a string containing Unicode box-drawing characters into a text grid
+/// and a list of contiguous vector polylines.
+///
+/// Returns a dictionary `(grid: array, draw: array)` where:
+/// - `grid` is a 2D array of remaining text runs (`str`), `none`, or consumed
+///   edge arrays.
+/// - `draw` is an array of `(style, ..points)` tuples, where `style` is one of
+///   `"T"` (light), `"B"` (heavy), `"L"` or `"R"` (the two parallel strokes of
+///   a double line), and each point is `(y, x)` in the coordinate space defined
+///   by `cellh` and `cellw`.
+///
+/// - txt (str): Input text containing Unicode box-drawing characters and labels.
+/// - sep (length, float): Distance between the two parallel lines of a double stroke.
+/// - cellw (length, float): Width of one monospace character cell.
+/// - cellh (length, float): Height of one monospace character row.
+/// -> dictionary
 #let boxdraw-parse(
-  // The text to parse
   txt,
-  // How much space between double lines
   sep,
-  // The grid cell sizes
-  cellw, cellh,
+  cellw,
+  cellh,
 ) = {
-  let x = txt.split("\n").map(l => { 
+  let x = txt.split("\n").map(l => {
     l.clusters().map(c => {
-      if c.match(WSREGEX) != none {
+      if c.match(_WSREGEX) != none {
         return none
       }
       let r = CHARS.at(c, default: none)
@@ -261,18 +254,18 @@
     while j < x.at(i).len() {
       let c = x.at(i).at(j)
       if type(c) == array {
-          (x, w) = _consumeline(x, w, i, j, sep, cellw, cellh)
+        (x, w) = _consumeline(x, w, i, j, sep, cellw, cellh)
       } else if type(c) == str {
-        let j_txt = j + 1
-        while j_txt < x.at(i).len() {
-          let next_txt = x.at(i).at(j_txt)
-          if type(next_txt) == str {
-            x.at(i).at(j) += next_txt
-            x.at(i).at(j_txt) = none
+        let j-txt = j + 1
+        while j-txt < x.at(i).len() {
+          let next-txt = x.at(i).at(j-txt)
+          if type(next-txt) == str {
+            x.at(i).at(j) += next-txt
+            x.at(i).at(j-txt) = none
           } else {
             break
           }
-          j_txt += 1
+          j-txt += 1
         }
       }
       j += 1
@@ -283,6 +276,10 @@
   return (grid: x, draw: w)
 }
 
+/// Default CeTZ stroke styles for each line kind:
+/// - `T`: light (thin) single lines
+/// - `B`: heavy (bold) single lines
+/// - `R` / `L`: right-hand and left-hand strands of double lines
 #let DEFAULT_STROKES = (
   T: (paint: black, thickness: 1pt),
   R: (paint: black, thickness: 1pt),
@@ -290,6 +287,8 @@
   B: (paint: black, thickness: 2pt),
 )
 
+/// Default SVG `stroke-width` values (in character-cell user units) used during
+/// HTML export for each line kind (`T`, `R`, `L`, `B`).
 #let DEFAULT_HTML_STROKES = (
   T: 0.12,
   R: 0.12,
@@ -297,39 +296,105 @@
   B: 0.24,
 )
 
-#let boxdraw-cetz(
-  // The parsed data to draw
-  (grid: x, draw: w),
-  // The grid cell sizes
-  cellw, cellh,
-  // Styling for each line type
-  strokes: DEFAULT_STROKES,
-  // Fill for closed rectangles
-  fill: none,
-) = cetz.canvas({
-  for (style, ..points) in w {
-    let stroke = strokes.at(style)
-    let closed = points.last() == points.first()
-    cetz.draw.line(
-      ..points.map(((i, j)) => (j, -i)),
-      stroke: stroke,
-      close: closed,
-      fill: if closed { fill } else { none },
-    )
+/// Minimal layout CSS required for HTML export so `.boxdraw-svg` aligns cleanly
+/// over the underlying `<pre>` block.
+///
+/// Customize padding via `--boxdraw-pad-x` and `--boxdraw-pad-y`, and add your
+/// own colors, borders, or background to `.boxdraw`.
+#let BOXDRAW_CSS = ".boxdraw {
+  --boxdraw-pad-y: 0px;
+  --boxdraw-pad-x: 0px;
+  position: relative;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  font-family: ui-monospace, monospace;
+  padding: var(--boxdraw-pad-y) var(--boxdraw-pad-x);
+  line-height: var(--boxdraw-line-height);
+}
+.boxdraw pre {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+  overflow: visible;
+  line-height: inherit;
+  font-size: inherit;
+  font-family: inherit;
+}
+.boxdraw code {
+  color: inherit;
+  background: none;
+  padding: 0;
+  font: inherit;
+}
+.boxdraw-svg {
+  position: absolute;
+  left: var(--boxdraw-pad-x);
+  top: var(--boxdraw-pad-y);
+  width: calc(var(--boxdraw-cols) * 1ch);
+  height: calc(var(--boxdraw-rows) * var(--boxdraw-line-height) * 1em);
+  overflow: visible;
+  pointer-events: none;
+}"
+
+/// Emit an inline `<style>` element containing `BOXDRAW_CSS` when exporting to
+/// HTML. Evaluates to `none` on paged targets (PDF, PNG, SVG), so it is safe to
+/// include unconditionally in multi-target documents.
+///
+/// - extra (str): Optional additional CSS appended after `BOXDRAW_CSS`.
+/// -> content
+#let boxdraw-style(extra: "") = context {
+  if target() == "html" {
+    let css = if extra == "" { BOXDRAW_CSS } else { BOXDRAW_CSS + "\n" + extra }
+    html.elem("style", css)
   }
-  
-  for (i, l) in x.enumerate() {
-    for (j, c) in l.enumerate() {
-      if type(c) == str {
-        cetz.draw.content(
-          ((j - 0.5)*cellw, -i*cellh),
-          raw(c),
-          anchor: "west",
-        )
+}
+
+/// Render a parsed diagram (as returned by `boxdraw-parse`) onto a CeTZ canvas.
+///
+/// - parsed (dictionary): Dictionary `(grid: ..., draw: ...)` from `boxdraw-parse`.
+/// - cellw (length): Width of one monospace character cell.
+/// - cellh (length): Height of one monospace character row.
+/// - strokes (dictionary): Stroke definitions keyed by `"T"`, `"R"`, `"L"`, `"B"`.
+///   Missing keys fall back to `DEFAULT_STROKES`.
+/// - fill (none, color, gradient, tiling): Optional fill applied to closed shapes.
+/// -> content
+#let boxdraw-cetz(
+  parsed,
+  cellw,
+  cellh,
+  strokes: DEFAULT_STROKES,
+  fill: none,
+) = {
+  let (grid: x, draw: w) = parsed
+  let strokes = DEFAULT_STROKES + strokes
+  cetz.canvas({
+    for (style, ..points) in w {
+      let stroke = strokes.at(style)
+      let closed = points.last() == points.first()
+      cetz.draw.line(
+        ..points.map(((i, j)) => (j, -i)),
+        stroke: stroke,
+        close: closed,
+        fill: if closed { fill } else { none },
+      )
+    }
+
+    for (i, l) in x.enumerate() {
+      for (j, c) in l.enumerate() {
+        if type(c) == str {
+          cetz.draw.content(
+            ((j - 0.5) * cellw, -i * cellh),
+            text(top-edge: "cap-height", bottom-edge: "baseline", raw(c)),
+            anchor: "west",
+          )
+        }
       }
     }
-  }
-})
+  })
+}
 
 #let _boxdraw-html-text(text) = text.split("\n").map(line => {
   line.clusters().map(c => {
@@ -338,40 +403,51 @@
 }).join("\n")
 
 #let _boxdraw-svg-num(n) = {
-  // Typst formats negative numbers with a typographic minus, but SVG path data
-  // and view boxes need ASCII hyphens.
+  // Typst formats negative numbers with a typographic minus (U+2212),
+  // whereas SVG path data and viewBox attributes require ASCII hyphens.
   if n < 0 { "-" + str(-n) } else { str(n) }
 }
 
-#let _boxdraw-svg-path(points) = {
-  points.enumerate().map(((idx, point)) => {
+#let _boxdraw-svg-path(points, closed: false) = {
+  let d = points.enumerate().map(((idx, point)) => {
     let (i, j) = point
     (if idx == 0 { "M " } else { "L " }) + _boxdraw-svg-num(j) + " " + _boxdraw-svg-num(i)
   }).join(" ")
+  if closed { d + " Z" } else { d }
 }
 
+/// Render a parsed diagram as an HTML `<div class="boxdraw">` combining a
+/// selectable `<pre><code>` text layer (with box-drawing characters replaced by
+/// spaces) and an aligned `<svg class="boxdraw-svg">` vector overlay.
+///
+/// The wrapper sets `--boxdraw-cols`, `--boxdraw-rows`, and
+/// `--boxdraw-line-height` CSS custom properties, and SVG paths use
+/// `stroke="currentColor"` so lines inherit the surrounding text color.
+///
+/// - text (str): Original source text.
+/// - parsed (dictionary): Dictionary `(grid: ..., draw: ...)` from `boxdraw-parse`.
+/// - line-height (float): CSS line-height multiplier for the grid.
+/// - strokes (dictionary): SVG `stroke-width` values keyed by `"T"`, `"R"`, `"L"`, `"B"`.
+///   Missing keys fall back to `DEFAULT_HTML_STROKES`.
+/// -> content
 #let boxdraw-html(
-  // The original text. Drawing characters are replaced by spaces in the raw
-  // layer so that the raw block keeps the same footprint as the source.
   text,
-  // The parsed data to draw
-  (grid: x, draw: w),
-  // CSS line height for the raw text and SVG grid
+  parsed,
   line-height,
-  // Styling for each line type, expressed in SVG user units. Strokes use
-  // `currentColor`, so they follow the surrounding text color.
   strokes: DEFAULT_HTML_STROKES,
 ) = {
+  let (grid: x, draw: w) = parsed
+  let strokes = DEFAULT_HTML_STROKES + strokes
   let rows = x.len()
   let cols = if rows == 0 { 0 } else { x.map(l => l.len()).fold(0, calc.max) }
   let paths = {
     for (style, ..points) in w {
       let closed = points.last() == points.first()
       html.elem("path", attrs: (
-        d: _boxdraw-svg-path(points),
+        d: _boxdraw-svg-path(points, closed: closed),
         fill: "none",
         stroke: "currentColor",
-        "stroke-width": _boxdraw-svg-num(strokes.at(style, default: 0.07)),
+        "stroke-width": _boxdraw-svg-num(strokes.at(style, default: 0.12)),
         "stroke-linecap": "butt",
         "stroke-linejoin": "miter",
       ))
@@ -394,18 +470,64 @@
   })
 }
 
+#let _default-cetz-strokes(paint) = (
+  T: (paint: paint, thickness: 1pt),
+  R: (paint: paint, thickness: 1pt),
+  L: (paint: paint, thickness: 1pt),
+  B: (paint: paint, thickness: 2pt),
+)
+
+/// Render a Unicode box-drawing diagram as seamless vector graphics.
+///
+/// Accepts either a plain `str` or a `raw` block, making it convenient both for
+/// direct calls (`#boxdraw(```...```)`) and as a show rule:
+/// ```typst
+/// #show raw.where(lang: "boxdraw"): boxdraw
+/// #show raw.where(lang: "tree"): boxdraw
+/// ```
+///
+/// - body (str, content): Source string or `raw` element containing Unicode
+///   box-drawing characters and optional text labels.
+/// - with (auto, str): Backend renderer:
+///   - `auto`: chooses `"html"` when `target() == "html"`, otherwise `"cetz"`.
+///   - `"cetz"`: draws vector lines and monospace text onto a CeTZ canvas.
+///   - `"html"`: emits a `<div class="boxdraw">` with `<pre>` + `<svg>`.
+/// - line-height (float): Vertical spacing of each character row as a multiple
+///   of the font height (`1.5` by default).
+/// - sep (auto, length, float): Spacing between the two parallel lines of a
+///   double stroke (`2pt` for `"cetz"`, `0.14` character units for `"html"`).
+/// - strokes (auto, dictionary): Stroke styles for `"cetz"` rendering, keyed by
+///   `"T"` (light), `"B"` (heavy), `"R"` and `"L"` (double-line strands). When
+///   `auto`, uses the current `text.fill` color (`1pt` for light/double, `2pt`
+///   for heavy). Partial dictionaries are merged over the defaults.
+/// - html-strokes (dictionary): SVG `stroke-width` values (in character units)
+///   for `"html"` rendering, keyed by `"T"`, `"R"`, `"L"`, `"B"`. Partial
+///   dictionaries are merged over `DEFAULT_HTML_STROKES`.
+/// - fill (none, color, gradient, tiling): Fill applied to closed shapes in
+///   `"cetz"` rendering.
+/// -> content
 #let boxdraw(
-  text,
+  body,
   with: auto,
   line-height: 1.5,
   sep: auto,
-  strokes: DEFAULT_STROKES,
+  strokes: auto,
   html-strokes: DEFAULT_HTML_STROKES,
   fill: none,
 ) = {
+  let src = if type(body) == content and body.func() == raw {
+    body.text
+  } else {
+    assert(
+      type(body) == str,
+      message: "boxdraw expects a string or raw block, got " + str(type(body)),
+    )
+    body
+  }
+
   if with == auto {
     return context boxdraw(
-      text,
+      src,
       with: if target() == "html" { "html" } else { "cetz" },
       line-height: line-height,
       sep: sep,
@@ -417,60 +539,24 @@
     let cellw = 1
     let cellh = line-height
     let html-sep = if sep == auto { 0.14 } else { sep }
-    let parsed = boxdraw-parse(text, html-sep, cellw, cellh)
-    boxdraw-html(text, parsed, line-height, strokes: html-strokes)
+    let parsed = boxdraw-parse(src, html-sep, cellw, cellh)
+    boxdraw-html(src, parsed, line-height, strokes: html-strokes)
   } else if with == "cetz" {
-    let measured = measure(raw("oheartns"))
-    let cellw = measured.width / 8
-    let cellh = measured.height * line-height
-    let cetz-sep = if sep == auto { 2pt } else { sep }
-    let parsed = boxdraw-parse(text, cetz-sep, cellw, cellh)
-    boxdraw-cetz(parsed, cellw, cellh, strokes: strokes, fill: fill)
+    context {
+      let measured = measure(raw("oheartns"))
+      let cellw = measured.width / 8
+      let cellh = measured.height * line-height
+      let cetz-sep = if sep == auto { 2pt } else { sep }
+      let base-strokes = _default-cetz-strokes(text.fill)
+      let resolved-strokes = if strokes == auto {
+        base-strokes
+      } else {
+        base-strokes + strokes
+      }
+      let parsed = boxdraw-parse(src, cetz-sep, cellw, cellh)
+      boxdraw-cetz(parsed, cellw, cellh, strokes: resolved-strokes, fill: fill)
+    }
   } else {
-    assert(false, "Unknown drawing option: " + with)
+    assert(false, message: "Unknown drawing option: " + repr(with))
   }
 }
-
-#show raw.where(lang: "boxdraw"): it => boxdraw(
-  it.text,
-  fill: luma(90%),
-  strokes: (
-    T: (paint: black, thickness: 1pt),
-    R: (paint: red, thickness: 1pt),
-    L: (paint: blue, thickness: 1pt),
-    B: (paint: black, thickness: 2pt),
-  )
-)
-#set text(size: 15pt)
-
-```boxdraw
-═════
-```
-
-```boxdraw
-┌───────┐
-│ Hello │
-└───────┘
-```
-
-```boxdraw
-══┐┏━━┓╠═╗
-  ╽┃┏┓║║ ║
-┏━╋┻┫┃┃║ ║
-╿ ┗┳╋┻┛║ ║
-├┐ ┞┸─╖╠═╣
-╵└─┘══╝╚═╝
-```
-
-```boxdraw
-┌───────────────────────────────────────┐
-│hoearsothoearoheahoeasnoheaanranhoheaea│
-└───────────────────────────────────────┘
-```
-
-```boxdraw
-abcd
-e╬╬f
-g╬╬h
-ijkl
-```

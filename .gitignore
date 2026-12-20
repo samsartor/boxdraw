@@ -1,0 +1,4 @@
+*.pdf
+*.html
+/examples/*.png
+/docs/*.pdf
