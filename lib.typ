@@ -48,6 +48,50 @@
   "╬": "dddd", "╪": "dtdt", "╫": "tdtd",
 )
 
+/// Mapping from supported Unicode triangle and pointer arrowhead characters to
+/// their direction (`"L"`, `"U"`, `"R"`, `"D"`), size (`"big"`, `"small"`),
+/// and fill (`true` for black/filled, `false` for white/outlined).
+#let ARROWS = (
+  // Big filled (black) triangles
+  "▲": (dir: "U", size: "big", filled: true),
+  "▶": (dir: "R", size: "big", filled: true),
+  "▼": (dir: "D", size: "big", filled: true),
+  "◀": (dir: "L", size: "big", filled: true),
+  // Big outlined (white) triangles
+  "△": (dir: "U", size: "big", filled: false),
+  "▷": (dir: "R", size: "big", filled: false),
+  "▽": (dir: "D", size: "big", filled: false),
+  "◁": (dir: "L", size: "big", filled: false),
+  // Small filled (black) triangles
+  "▴": (dir: "U", size: "small", filled: true),
+  "▸": (dir: "R", size: "small", filled: true),
+  "▾": (dir: "D", size: "small", filled: true),
+  "◂": (dir: "L", size: "small", filled: true),
+  // Small outlined (white) triangles
+  "▵": (dir: "U", size: "small", filled: false),
+  "▹": (dir: "R", size: "small", filled: false),
+  "▿": (dir: "D", size: "small", filled: false),
+  "◃": (dir: "L", size: "small", filled: false),
+  // Left/right pointers (aliased to big triangles)
+  "►": (dir: "R", size: "big", filled: true),
+  "▻": (dir: "R", size: "big", filled: false),
+  "◄": (dir: "L", size: "big", filled: true),
+  "◅": (dir: "L", size: "big", filled: false),
+)
+
+/// Default arrowhead configuration:
+/// - `big`: `(length, width)` in character-width units for big triangles and pointers
+/// - `small`: `(length, width)` in character-width units for small triangles
+/// - `stroke`: CeTZ stroke override (`auto` inherits from the connected line's
+///   `strokes` entry, falling back to `strokes.T` when standalone)
+/// - `outline-fill`: optional fill applied inside outlined (white) triangles in CeTZ
+#let DEFAULT_ARROWS = (
+  big: (length: 1.0, width: 0.9),
+  small: (length: 0.68, width: 0.62),
+  stroke: auto,
+  outline-fill: none,
+)
+
 // Direction vectors (di, dj, opposite-edge-index) in L, U, R, D order.
 #let _DIRS = (
   (0, -1, 2),
@@ -55,6 +99,39 @@
   (0, 1, 0),
   (1, 0, 1),
 )
+
+#let _DIR_INDEX = (L: 0, U: 1, R: 2, D: 3)
+
+#let _resolve-arrows(arrows) = {
+  if arrows == false or arrows == none {
+    none
+  } else if arrows == true or arrows == auto {
+    DEFAULT_ARROWS
+  } else if type(arrows) == dictionary {
+    let merged = DEFAULT_ARROWS + arrows
+    if type(merged.big) == dictionary {
+      merged.big = DEFAULT_ARROWS.big + merged.big
+    }
+    if type(merged.small) == dictionary {
+      merged.small = DEFAULT_ARROWS.small + merged.small
+    }
+    merged
+  } else {
+    assert(false, message: "arrows expects a bool, none, auto, or dictionary, got " + str(type(arrows)))
+  }
+}
+
+#let _orig-edge(orig, i, j, dir) = {
+  if i < 0 or i >= orig.len() or j < 0 or j >= orig.at(i).len() {
+    return none
+  }
+  let cell = orig.at(i).at(j)
+  if cell == none {
+    return none
+  }
+  let e = upper(cell.at(dir))
+  if e == "_" or e == "." { none } else { e }
+}
 
 #let _WSREGEX = regex("^\s$")
 
@@ -82,6 +159,7 @@
 
 #let _consumetoend(
   x,
+  arrow-grid,
   i, j,
   style,
   out,
@@ -109,10 +187,11 @@
     }
 
     // Look at the incoming edge (if any)
-    let inn-cell = if i < 0 or i >= x.len() or j < 0 or j >= x.at(i).len() {
-      none
-    } else {
+    let in-bounds = i >= 0 and i < x.len() and j >= 0 and j < x.at(i).len()
+    let inn-cell = if in-bounds {
       x.at(i).at(j)
+    } else {
+      none
     }
     let inn-style = if type(inn-cell) == array {
       inn-cell.at(inn)
@@ -123,8 +202,43 @@
     // Try to consume the incoming edge
     let consumed = _tryconsume(inn-style, style, true)
     if consumed == none {
-      // Cannot connect to the incoming edge; end at the cell boundary.
       let (oi, oj) = offset(out)
+      let arrow = if arrow-grid != none and in-bounds {
+        arrow-grid.at(i).at(j)
+      } else {
+        none
+      }
+      if arrow != none and out == arrow.dir-idx {
+        // Entering an arrowhead from its tail: extend stem to the base.
+        let overlap = if arrow.filled {
+          if style == "R" or style == "L" {
+            arrow.double-overlap
+          } else {
+            arrow.single-overlap
+          }
+        } else {
+          0 * arrow.base-dist
+        }
+        let dist = arrow.base-dist + overlap
+        let half-cell = if di != 0 { 0.5 * cellh } else { 0.5 * cellw }
+        if dist >= -half-cell {
+          nodes.push((i * cellh + di * dist + oi, j * cellw + dj * dist + oj))
+        } else {
+          nodes.push((i * cellh - 0.5 * di * cellh + oi, j * cellw - 0.5 * dj * cellw + oj))
+        }
+        return (x, nodes)
+      } else if arrow != none and arrow.has-stem and not arrow.snapped and out == calc.rem(arrow.dir-idx + 2, 4) {
+        // Mid-line arrow: line leaving from the tip side meets the tip.
+        let (adi, adj, _) = _DIRS.at(arrow.dir-idx)
+        let half-cell = if adi != 0 { 0.5 * cellh } else { 0.5 * cellw }
+        if arrow.tip-dist <= half-cell {
+          nodes.push((i * cellh + adi * arrow.tip-dist + oi, j * cellw + adj * arrow.tip-dist + oj))
+        } else {
+          nodes.push((i * cellh - 0.5 * di * cellh + oi, j * cellw - 0.5 * dj * cellw + oj))
+        }
+        return (x, nodes)
+      }
+      // Cannot connect to the incoming edge; end at the cell boundary.
       nodes.push((i * cellh - 0.5 * di * cellh + oi, j * cellw - 0.5 * dj * cellw + oj))
       return (x, nodes)
     } else {
@@ -180,6 +294,7 @@
 
 #let _consumeline(
   x,
+  arrow-grid,
   w,
   i, j,
   sep,
@@ -203,46 +318,140 @@
     for style in styles {
       let tail
       let head
-      (x, tail) = _consumetoend(x, i, j, style, d, sep, cellw, cellh, true)
-      (x, head) = _consumetoend(x, i, j, _swaprl(style), calc.rem(d + 2, 4), sep, cellw, cellh, false)
+      (x, tail) = _consumetoend(x, arrow-grid, i, j, style, d, sep, cellw, cellh, true)
+      (x, head) = _consumetoend(x, arrow-grid, i, j, _swaprl(style), calc.rem(d + 2, 4), sep, cellw, cellh, false)
       w.push((style, ..head.rev(), ..tail))
     }
   }
   return (x, w)
 }
 
-/// Parse a string containing Unicode box-drawing characters into a text grid
-/// and a list of contiguous vector polylines.
+/// Parse a string containing Unicode box-drawing characters into a text grid,
+/// a list of contiguous vector polylines, and a list of vector arrowheads.
 ///
-/// Returns a dictionary `(grid: array, draw: array)` where:
+/// Returns a dictionary `(grid: array, draw: array, arrows: array)` where:
 /// - `grid` is a 2D array of remaining text runs (`str`), `none`, or consumed
 ///   edge arrays.
 /// - `draw` is an array of `(style, ..points)` tuples, where `style` is one of
 ///   `"T"` (light), `"B"` (heavy), `"L"` or `"R"` (the two parallel strokes of
 ///   a double line), and each point is `(y, x)` in the coordinate space defined
 ///   by `cellh` and `cellw`.
+/// - `arrows` is an array of `(style, dir, size, filled, points)` dictionaries
+///   where `points` is the 3 triangle vertices `((y0, x0), (y1, x1), (y2, x2))`
+///   in the same `(y, x)` coordinate space as `draw`.
 ///
 /// - txt (str): Input text containing Unicode box-drawing characters and labels.
 /// - sep (length, float): Distance between the two parallel lines of a double stroke.
 /// - cellw (length, float): Width of one monospace character cell.
 /// - cellh (length, float): Height of one monospace character row.
+/// - arrows (bool, none, auto, dictionary): Arrowhead parsing configuration.
+///   Pass `false` or `none` to leave triangle characters as plain text.
 /// -> dictionary
 #let boxdraw-parse(
   txt,
   sep,
   cellw,
   cellh,
+  arrows: true,
 ) = {
-  let x = txt.split("\n").map(l => {
-    l.clusters().map(c => {
+  let arrow-cfg = _resolve-arrows(arrows)
+  let raw-lines = txt.split("\n").map(l => l.clusters())
+  let orig = raw-lines.map(line => line.map(c => {
+    let r = CHARS.at(c, default: none)
+    if r == none { none } else { r.codepoints() }
+  }))
+
+  let ux = cellw
+  let uy = if type(cellw) == length { cellw } else { cellw * 0.6 }
+
+  let arrow-grid = if arrow-cfg == none {
+    none
+  } else {
+    raw-lines.enumerate().map(((i, line)) => line.enumerate().map(((j, c)) => {
+      let info = ARROWS.at(c, default: none)
+      if info == none {
+        return none
+      }
+      let dir-idx = _DIR_INDEX.at(info.dir)
+      let (di, dj, opp) = _DIRS.at(dir-idx)
+      let in-edge = _orig-edge(orig, i - di, j - dj, dir-idx)
+      let has-stem = in-edge != none
+      let style = if in-edge == "B" { "B" }
+        else if in-edge == "D" { "R" }
+        else { "T" }
+
+      let front-back = _orig-edge(orig, i + di, j + dj, opp)
+      let perp1 = calc.rem(dir-idx + 1, 4)
+      let perp2 = calc.rem(dir-idx + 3, 4)
+      let front-p1 = _orig-edge(orig, i + di, j + dj, perp1)
+      let front-p2 = _orig-edge(orig, i + di, j + dj, perp2)
+      let has-front-wall = front-back == none and (front-p1 != none or front-p2 != none)
+      let front-wall-double = front-p1 == "D" or front-p2 == "D"
+      let snapped = has-stem and has-front-wall
+
+      let dims = arrow-cfg.at(info.size)
+      let len-unit = if di != 0 { uy } else { ux }
+      let wid-unit = if di != 0 { ux } else { uy }
+      let len-axis = dims.length * len-unit
+      let half-wid = 0.5 * dims.width * wid-unit
+      if in-edge == "D" and half-wid < 0.5 * sep {
+        half-wid = 0.5 * sep
+      }
+
+      let full-cell = if di != 0 { cellh } else { cellw }
+      let tip-dist = if snapped {
+        full-cell - (if front-wall-double { 0.5 * sep } else { 0 * sep })
+      } else {
+        0.5 * len-axis
+      }
+      let base-dist = tip-dist - len-axis
+
+      let cy = i * cellh
+      let cx = j * cellw
+      let tip = (cy + di * tip-dist, cx + dj * tip-dist)
+      let bcy = cy + di * base-dist
+      let bcx = cx + dj * base-dist
+      let base1 = (bcy - dj * half-wid, bcx + di * half-wid)
+      let base2 = (bcy + dj * half-wid, bcx - di * half-wid)
+
+      let single-overlap = 0.2 * len-axis
+      let double-overlap = if in-edge == "D" and half-wid > 0 * sep {
+        let ratio = 1 - (0.5 * sep) / half-wid
+        if ratio > 0 { calc.min(0.15 * len-axis, 0.5 * ratio * len-axis) } else { 0 * len-axis }
+      } else {
+        0 * len-axis
+      }
+
+      (
+        style: style,
+        dir: info.dir,
+        dir-idx: dir-idx,
+        size: info.size,
+        filled: info.filled,
+        has-stem: has-stem,
+        snapped: snapped,
+        tip-dist: tip-dist,
+        base-dist: base-dist,
+        single-overlap: single-overlap,
+        double-overlap: double-overlap,
+        points: (tip, base1, base2),
+      )
+    }))
+  }
+
+  let x = raw-lines.enumerate().map(((i, line)) => {
+    line.enumerate().map(((j, c)) => {
       if c.match(_WSREGEX) != none {
         return none
       }
-      let r = CHARS.at(c, default: none)
+      if arrow-grid != none and arrow-grid.at(i).at(j) != none {
+        return none
+      }
+      let r = orig.at(i).at(j)
       if r == none {
         return c
       } else {
-        return r.codepoints()
+        return r
       }
     })
   })
@@ -254,7 +463,7 @@
     while j < x.at(i).len() {
       let c = x.at(i).at(j)
       if type(c) == array {
-        (x, w) = _consumeline(x, w, i, j, sep, cellw, cellh)
+        (x, w) = _consumeline(x, arrow-grid, w, i, j, sep, cellw, cellh)
       } else if type(c) == str {
         let j-txt = j + 1
         while j-txt < x.at(i).len() {
@@ -273,7 +482,24 @@
     i += 1
   }
 
-  return (grid: x, draw: w)
+  let parsed-arrows = ()
+  if arrow-grid != none {
+    for row in arrow-grid {
+      for a in row {
+        if a != none {
+          parsed-arrows.push((
+            style: a.style,
+            dir: a.dir,
+            size: a.size,
+            filled: a.filled,
+            points: a.points,
+          ))
+        }
+      }
+    }
+  }
+
+  return (grid: x, draw: w, arrows: parsed-arrows)
 }
 
 /// Default CeTZ stroke styles for each line kind:
@@ -352,14 +578,109 @@
   }
 }
 
+#let _to-num(v) = {
+  if type(v) == length {
+    if v.em != 0 { v.to-absolute().pt() } else { v.pt() }
+  } else {
+    v
+  }
+}
+
+// Inset the slanted sides and tip of an outlined triangle by half its stroke
+// thickness so the outer miter tip lands cleanly at the nominal tip vertex
+// while the base centerline stays aligned with any incoming stem.
+// Returns `(points, effective-thickness)` where `effective-thickness` is
+// optionally clamped (when `clamp-thickness` is true) so heavy stems do not
+// collapse the hollow interior of small outlined triangles.
+#let _inset-triangle(points, thickness, clamp-thickness: false) = {
+  let (tip, base1, base2) = points
+  let unit = if type(thickness) == length { 1pt } else { 1 }
+  let t = _to-num(thickness)
+  if t <= 0 {
+    return (points, thickness)
+  }
+  let ty = _to-num(tip.at(0))
+  let tx = _to-num(tip.at(1))
+  let b1y = _to-num(base1.at(0))
+  let b1x = _to-num(base1.at(1))
+  let b2y = _to-num(base2.at(0))
+  let b2x = _to-num(base2.at(1))
+
+  let bcy = 0.5 * (b1y + b2y)
+  let bcx = 0.5 * (b1x + b2x)
+  let ay = ty - bcy
+  let ax = tx - bcx
+  let L = calc.sqrt(ay * ay + ax * ax)
+  let py = b1y - bcy
+  let px = b1x - bcx
+  let hw = calc.sqrt(py * py + px * px)
+  if L <= 0 or hw <= 0 {
+    return (points, thickness)
+  }
+
+  let s = calc.sqrt(L * L + hw * hw)
+  let sin-theta = hw / s
+  if clamp-thickness {
+    let max-t = 0.68 * L / (0.5 + 1 / sin-theta)
+    if t > max-t {
+      t = max-t
+    }
+  }
+  let dt = calc.min(0.5 * t / sin-theta, 0.75 * L)
+  let scale = (L - dt) / L
+  let uay = ay / L
+  let uax = ax / L
+  let hw-in = hw * scale
+  let upy = py / hw
+  let upx = px / hw
+
+  (
+    (
+      ((ty - dt * uay) * unit, (tx - dt * uax) * unit),
+      ((bcy + hw-in * upy) * unit, (bcx + hw-in * upx) * unit),
+      ((bcy - hw-in * upy) * unit, (bcx - hw-in * upx) * unit),
+    ),
+    t * unit,
+  )
+}
+
+#let _resolve-cetz-arrow-stroke(strokes, arrow-style, override) = {
+  let base = stroke(strokes.at(arrow-style))
+  let paint = if base.paint == auto { black } else { base.paint }
+  let thickness = if base.thickness == auto { 1pt } else { base.thickness }
+  if override == auto {
+    stroke(
+      paint: paint,
+      thickness: thickness,
+      cap: base.cap,
+      join: if base.join == auto { "miter" } else { base.join },
+      dash: base.dash,
+      miter-limit: base.miter-limit,
+    )
+  } else {
+    let ov = stroke(override)
+    stroke(
+      paint: if ov.paint == auto { paint } else { ov.paint },
+      thickness: if ov.thickness == auto { thickness } else { ov.thickness },
+      cap: ov.cap,
+      join: if ov.join == auto { "miter" } else { ov.join },
+      dash: ov.dash,
+      miter-limit: ov.miter-limit,
+    )
+  }
+}
+
 /// Render a parsed diagram (as returned by `boxdraw-parse`) onto a CeTZ canvas.
 ///
-/// - parsed (dictionary): Dictionary `(grid: ..., draw: ...)` from `boxdraw-parse`.
+/// - parsed (dictionary): Dictionary `(grid: ..., draw: ..., arrows: ...)` from `boxdraw-parse`.
 /// - cellw (length): Width of one monospace character cell.
 /// - cellh (length): Height of one monospace character row.
 /// - strokes (dictionary): Stroke definitions keyed by `"T"`, `"R"`, `"L"`, `"B"`.
 ///   Missing keys fall back to `DEFAULT_STROKES`.
 /// - fill (none, color, gradient, tiling): Optional fill applied to closed shapes.
+/// - arrows (bool, none, auto, dictionary): Arrowhead styling configuration
+///   (uses `stroke` and `outline-fill` from `DEFAULT_ARROWS`; pass `false` or
+///   `none` to skip rendering `parsed.arrows`).
 /// -> content
 #let boxdraw-cetz(
   parsed,
@@ -367,8 +688,11 @@
   cellh,
   strokes: DEFAULT_STROKES,
   fill: none,
+  arrows: DEFAULT_ARROWS,
 ) = {
   let (grid: x, draw: w) = parsed
+  let parsed-arrows = parsed.at("arrows", default: ())
+  let arrow-cfg = _resolve-arrows(arrows)
   let strokes = DEFAULT_STROKES + strokes
   cetz.canvas({
     for (style, ..points) in w {
@@ -380,6 +704,37 @@
         close: closed,
         fill: if closed { fill } else { none },
       )
+    }
+
+    if arrow-cfg != none {
+      for arrow in parsed-arrows {
+        let resolved = _resolve-cetz-arrow-stroke(strokes, arrow.style, arrow-cfg.stroke)
+        if arrow.filled {
+          cetz.draw.line(
+            ..arrow.points.map(((i, j)) => (j, -i)),
+            stroke: none,
+            close: true,
+            fill: resolved.paint,
+          )
+        } else {
+          let clamp = arrow-cfg.stroke == auto or stroke(arrow-cfg.stroke).thickness == auto
+          let (pts, eff-t) = _inset-triangle(arrow.points, resolved.thickness, clamp-thickness: clamp)
+          let outline-stroke = stroke(
+            paint: resolved.paint,
+            thickness: eff-t,
+            cap: resolved.cap,
+            join: resolved.join,
+            dash: resolved.dash,
+            miter-limit: resolved.miter-limit,
+          )
+          cetz.draw.line(
+            ..pts.map(((i, j)) => (j, -i)),
+            stroke: outline-stroke,
+            close: true,
+            fill: arrow-cfg.outline-fill,
+          )
+        }
+      }
     }
 
     for (i, l) in x.enumerate() {
@@ -396,9 +751,15 @@
   })
 }
 
-#let _boxdraw-html-text(text) = text.split("\n").map(line => {
+#let _boxdraw-html-text(text, arrows: true) = text.split("\n").map(line => {
   line.clusters().map(c => {
-    if CHARS.at(c, default: none) == none { c } else { " " }
+    if CHARS.at(c, default: none) != none {
+      " "
+    } else if arrows and ARROWS.at(c, default: none) != none {
+      " "
+    } else {
+      c
+    }
   }).join("")
 }).join("\n")
 
@@ -425,18 +786,23 @@
 /// `stroke="currentColor"` so lines inherit the surrounding text color.
 ///
 /// - text (str): Original source text.
-/// - parsed (dictionary): Dictionary `(grid: ..., draw: ...)` from `boxdraw-parse`.
+/// - parsed (dictionary): Dictionary `(grid: ..., draw: ..., arrows: ...)` from `boxdraw-parse`.
 /// - line-height (float): CSS line-height multiplier for the grid.
 /// - strokes (dictionary): SVG `stroke-width` values keyed by `"T"`, `"R"`, `"L"`, `"B"`.
 ///   Missing keys fall back to `DEFAULT_HTML_STROKES`.
+/// - arrows (bool, none, auto, dictionary): Whether to render arrowheads as SVG paths
+///   and blank them in the underlying `<pre>` layer.
 /// -> content
 #let boxdraw-html(
   text,
   parsed,
   line-height,
   strokes: DEFAULT_HTML_STROKES,
+  arrows: true,
 ) = {
   let (grid: x, draw: w) = parsed
+  let parsed-arrows = parsed.at("arrows", default: ())
+  let arrows-enabled = _resolve-arrows(arrows) != none
   let strokes = DEFAULT_HTML_STROKES + strokes
   let rows = x.len()
   let cols = if rows == 0 { 0 } else { x.map(l => l.len()).fold(0, calc.max) }
@@ -452,13 +818,34 @@
         "stroke-linejoin": "miter",
       ))
     }
+    if arrows-enabled {
+      for arrow in parsed-arrows {
+        if arrow.filled {
+          html.elem("path", attrs: (
+            d: _boxdraw-svg-path(arrow.points, closed: true),
+            fill: "currentColor",
+            stroke: "none",
+          ))
+        } else {
+          let sw = strokes.at(arrow.style, default: 0.12)
+          let (pts, eff-sw) = _inset-triangle(arrow.points, sw, clamp-thickness: true)
+          html.elem("path", attrs: (
+            d: _boxdraw-svg-path(pts, closed: true),
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-width": _boxdraw-svg-num(eff-sw),
+            "stroke-linejoin": "miter",
+          ))
+        }
+      }
+    }
   }
 
   html.elem("div", attrs: (
     class: "boxdraw",
     style: "--boxdraw-cols: " + str(cols) + "; --boxdraw-rows: " + str(rows) + "; --boxdraw-line-height: " + str(line-height) + ";",
   ), {
-    raw(_boxdraw-html-text(text), block: true)
+    raw(_boxdraw-html-text(text, arrows: arrows-enabled), block: true)
     html.elem("svg", attrs: (
       class: "boxdraw-svg",
       xmlns: "http://www.w3.org/2000/svg",
@@ -505,6 +892,10 @@
 ///   dictionaries are merged over `DEFAULT_HTML_STROKES`.
 /// - fill (none, color, gradient, tiling): Fill applied to closed shapes in
 ///   `"cetz"` rendering.
+/// - arrows (bool, none, auto, dictionary): Render Unicode triangle/pointer
+///   arrowheads (`▲▶▼◀ △▷▽◁ ▴▸▾◂ ▵▹▿◃ ►▻◄◅`) as vectors. Pass `false` or `none`
+///   to leave them as raw monospace text, or a dictionary overriding
+///   `DEFAULT_ARROWS` (`big`, `small`, and CeTZ-only `stroke`, `outline-fill`).
 /// -> content
 #let boxdraw(
   body,
@@ -514,6 +905,7 @@
   strokes: auto,
   html-strokes: DEFAULT_HTML_STROKES,
   fill: none,
+  arrows: true,
 ) = {
   let src = if type(body) == content and body.func() == raw {
     body.text
@@ -534,13 +926,14 @@
       strokes: strokes,
       html-strokes: html-strokes,
       fill: fill,
+      arrows: arrows,
     )
   } else if with == "html" {
     let cellw = 1
     let cellh = line-height
     let html-sep = if sep == auto { 0.14 } else { sep }
-    let parsed = boxdraw-parse(src, html-sep, cellw, cellh)
-    boxdraw-html(src, parsed, line-height, strokes: html-strokes)
+    let parsed = boxdraw-parse(src, html-sep, cellw, cellh, arrows: arrows)
+    boxdraw-html(src, parsed, line-height, strokes: html-strokes, arrows: arrows)
   } else if with == "cetz" {
     context {
       let measured = measure(raw("oheartns"))
@@ -553,8 +946,8 @@
       } else {
         base-strokes + strokes
       }
-      let parsed = boxdraw-parse(src, cetz-sep, cellw, cellh)
-      boxdraw-cetz(parsed, cellw, cellh, strokes: resolved-strokes, fill: fill)
+      let parsed = boxdraw-parse(src, cetz-sep, cellw, cellh, arrows: arrows)
+      boxdraw-cetz(parsed, cellw, cellh, strokes: resolved-strokes, fill: fill, arrows: arrows)
     }
   } else {
     assert(false, message: "Unknown drawing option: " + repr(with))

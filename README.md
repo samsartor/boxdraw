@@ -116,6 +116,38 @@ Style light (`T`), heavy (`B`), and double (`L`, `R`) strokes independently, fil
 
 <img src="assets/styles-and-fills.png" alt="Default vs custom strokes, fills, and double-line separation" width="460">
 
+### Arrowheads
+
+Unicode triangles in four variants—big/small and filled/outlined (`▲ ▶ ▼ ◀`, `△ ▷ ▽ ◁`, `▴ ▸ ▾ ◂`, `▵ ▹ ▿ ◃`), plus left/right pointer aliases (`► ▻ ◄ ◅`)—are rendered as vector arrowheads that attach seamlessly to incoming lines, snap flush against adjacent box borders, and inherit the connected line's stroke style:
+
+````typst
+#boxdraw(
+  ```
+  ┌────────┐   ┌─────────┐   ┌──────────┐
+  │ Input  ├──▶│ Filter  ├──▷│  Cache   │
+  └────────┘   │  (in)   │◁──┤  (hit)   │
+               └────┬────┘   └──────────┘
+                    │
+                    ▿
+              ┌───────────┐
+              │  Output   │
+              └───────────┘
+  ```,
+  fill: rgb("#eff6ff"),
+  strokes: (T: 1pt + rgb("#2563eb")),
+  arrows: (
+    big: (length: 1.15, width: 1.0),
+    small: (length: 0.75, width: 0.7),
+    stroke: rgb("#dc2626"),
+    outline-fill: white,
+  ),
+)
+````
+
+Pass `arrows: false` (or `none`) to leave triangle characters as raw monospace glyphs.
+
+<img src="assets/arrowheads.png" alt="Default and customized vector arrowheads" width="460">
+
 ### Tables & Protocol Headers
 
 Mixed single/double junctions (`╤`, `╟`, `┼`, `╧`, …) make structured layouts like packet headers and memory maps easy to author in plain text:
@@ -201,6 +233,7 @@ See [`examples/html-export.typ`](examples/html-export.typ) for a complete runnab
   strokes: auto,
   html-strokes: DEFAULT_HTML_STROKES,
   fill: none,
+  arrows: true,
 )
 ```
 
@@ -213,30 +246,37 @@ See [`examples/html-export.typ`](examples/html-export.typ) for a complete runnab
 | `strokes` | `auto` \| `dictionary` | `auto` | CeTZ strokes keyed by `"T"` (light), `"B"` (heavy), `"R"` and `"L"` (double-line strands). Defaults to `text.fill` (`1pt` light/double, `2pt` heavy). Partial dictionaries merge over defaults. |
 | `html-strokes` | `dictionary` | `(T: 0.12, R: 0.12, L: 0.12, B: 0.24)` | SVG `stroke-width` values (in character units) keyed by `"T"`, `"R"`, `"L"`, `"B"`. |
 | `fill` | `none` \| `color` \| `gradient` \| `tiling` | `none` | Fill applied to closed shapes when rendering with CeTZ. |
+| `arrows` | `bool` \| `none` \| `auto` \| `dictionary` | `true` | Render Unicode triangle/pointer arrowheads as vectors. Pass `false` or `none` to leave them as raw text, or a dictionary overriding `DEFAULT_ARROWS` (`big`, `small`, and CeTZ-only `stroke`, `outline-fill`). |
 
 ### Additional Exports
 
 - `boxdraw-style(extra: "")`: Emits `<style>` with `BOXDRAW_CSS` (plus optional `extra` CSS) when exporting to HTML; produces `none` on paged targets.
 - `BOXDRAW_CSS`: Minimal CSS string required for aligning `.boxdraw-svg` over `<pre>`.
 - `DEFAULT_STROKES`, `DEFAULT_HTML_STROKES`: Default stroke dictionaries.
-- `boxdraw-parse(txt, sep, cellw, cellh)`: Low-level parser returning `(grid: array, draw: array)`.
-- `boxdraw-cetz(parsed, cellw, cellh, strokes: DEFAULT_STROKES, fill: none)`: Low-level CeTZ renderer.
-- `boxdraw-html(text, parsed, line-height, strokes: DEFAULT_HTML_STROKES)`: Low-level HTML+SVG renderer.
+- `DEFAULT_ARROWS`: Default arrowhead configuration `(big: (length: 1.0, width: 0.9), small: (length: 0.68, width: 0.62), stroke: auto, outline-fill: none)`.
+- `boxdraw-parse(txt, sep, cellw, cellh, arrows: true)`: Low-level parser returning `(grid: array, draw: array, arrows: array)`.
+- `boxdraw-cetz(parsed, cellw, cellh, strokes: DEFAULT_STROKES, fill: none, arrows: DEFAULT_ARROWS)`: Low-level CeTZ renderer.
+- `boxdraw-html(text, parsed, line-height, strokes: DEFAULT_HTML_STROKES, arrows: true)`: Low-level HTML+SVG renderer.
 - `CHARS`: Dictionary of supported Unicode box-drawing characters.
+- `ARROWS`: Dictionary of supported Unicode triangle and pointer arrowhead characters.
 
 A full reference manual is available in [`docs/manual.typ`](docs/manual.typ).
 
 ## Supported Characters
 
-`boxdraw` traces all light, heavy, double, and mixed single/heavy and single/double characters from the Unicode Box Drawing block (`U+2500`–`U+256C`):
+`boxdraw` traces all light, heavy, double, and mixed single/heavy and single/double characters from the Unicode Box Drawing block (`U+2500`–`U+256C`), plus big/small filled and outlined triangle arrowheads (and left/right pointer aliases) from Geometric Shapes (`U+25B2`–`U+25C5`):
 
 - **Light:** `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ ╴ ╵ ╶ ╷`
 - **Heavy:** `━ ┃ ┏ ┓ ┗ ┛ ┣ ┫ ┳ ┻ ╋ ╸ ╹ ╺ ╻`
 - **Light/Heavy:** `╾ ╼ ╿ ╽ ┍ ┎ ┑ ┒ ┕ ┖ ┙ ┚ ┝ ┞ ┟ ┠ ┡ ┢ ┥ ┦ ┧ ┨ ┩ ┪ ┭ ┮ ┯ ┰ ┱ ┲ ┵ ┶ ┷ ┸ ┹ ┺ ┽ ┾ ┿ ╀ ╁ ╂ ╃ ╄ ╅ ╆ ╇ ╈ ╉ ╊`
 - **Double:** `═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬`
 - **Single/Double:** `╒ ╓ ╕ ╖ ╘ ╙ ╛ ╜ ╞ ╟ ╡ ╢ ╤ ╥ ╧ ╨ ╪ ╫`
+- **Arrowheads (big filled):** `▲ ▶ ▼ ◀` (aliases: `► ◄`)
+- **Arrowheads (big outlined):** `△ ▷ ▽ ◁` (aliases: `▻ ◅`)
+- **Arrowheads (small filled):** `▴ ▸ ▾ ◂`
+- **Arrowheads (small outlined):** `▵ ▹ ▿ ◃`
 
-All other characters (text, symbols, arrows such as `▶` / `▼`, etc.) are preserved as monospace text on the grid. Rounded corners (`╭ ╮ ╯ ╰`), dashed/dotted lines (`┄ ┆ ┈ ┊`), and diagonals (`╱ ╲ ╳`) are not currently traced as vector paths.
+All other characters (text, symbols, etc.) are preserved as monospace text on the grid; pass `arrows: false` to keep arrowhead characters as raw monospace glyphs as well. Rounded corners (`╭ ╮ ╯ ╰`), dashed/dotted lines (`┄ ┆ ┈ ┊`), and diagonals (`╱ ╲ ╳`) are not currently traced as vector paths.
 
 ## Credits & License
 

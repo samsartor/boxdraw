@@ -239,6 +239,60 @@ controlled with `sep`, and vertical row spacing with `line-height`.
   ),
 )
 
+== Arrowheads
+
+Unicode triangles in four variants---big/small and filled/outlined (`▲ ▶ ▼ ◀`,
+`△ ▷ ▽ ◁`, `▴ ▸ ▾ ◂`, `▵ ▹ ▿ ◃`), along with left/right pointer aliases
+(`► ▻ ◄ ◅`)---are drawn as vector arrowheads. Incoming lines connect seamlessly
+to the triangle's base, stem-attached arrowheads snap flush against adjacent
+perpendicular box borders, and each arrowhead inherits the stroke style of its
+incoming stem (falling back to `"T"` when standalone).
+
+Customize arrowhead geometry and CeTZ styling with the `arrows` dictionary, or
+pass `arrows: false` to keep triangle glyphs as raw monospace text:
+
+````typst
+#boxdraw(
+  ```
+  ┌────────┐   ┌─────────┐   ┌──────────┐
+  │ Source ├──▶│ Process ├──▷│ Observer │
+  └────────┘   └────┬────┘   └──────────┘
+                    │
+                    ▿
+              ┏━━━━━━━━━━┓
+              ┃  Output  ┃
+              ┗━━━━━━━━━━┛
+  ```,
+  fill: rgb("#eff6ff"),
+  strokes: (T: 1pt + rgb("#2563eb"), B: 2pt + rgb("#0f172a")),
+  arrows: (
+    big: (length: 1.15, width: 1.0),
+    small: (length: 0.75, width: 0.7),
+    stroke: rgb("#dc2626"),
+    outline-fill: white,
+  ),
+)
+````
+
+#boxdraw(
+  "┌────────┐   ┌─────────┐   ┌──────────┐
+│ Source ├──▶│ Process ├──▷│ Observer │
+└────────┘   └────┬────┘   └──────────┘
+                  │
+                  ▿
+            ┏━━━━━━━━━━┓
+            ┃  Output  ┃
+            ┗━━━━━━━━━━┛",
+  fill: rgb("#eff6ff"),
+  strokes: (T: 1pt + rgb("#2563eb"), B: 2pt + rgb("#0f172a")),
+  arrows: (
+    big: (length: 1.15, width: 1.0),
+    small: (length: 0.75, width: 0.7),
+    stroke: rgb("#dc2626"),
+    outline-fill: white,
+  ),
+)
+
 = HTML Export
 
 When compiling with Typst's HTML target (`typst compile --features html --format html`),
@@ -275,7 +329,7 @@ and `color` to match your site's theme). Because SVG strokes use
 = API Reference
 
 #api-entry(
-  "boxdraw(body, with: auto, line-height: 1.5, sep: auto, strokes: auto, html-strokes: DEFAULT_HTML_STROKES, fill: none) -> content",
+  "boxdraw(body, with: auto, line-height: 1.5, sep: auto, strokes: auto, html-strokes: DEFAULT_HTML_STROKES, fill: none, arrows: true) -> content",
 )[
   High-level entrypoint that parses `body` (`str` or `raw` element) and renders
   it using the appropriate backend.
@@ -285,6 +339,9 @@ and `color` to match your site's theme). Because SVG strokes use
   - `strokes`: CeTZ stroke dictionary for `"T"`, `"B"`, `"R"`, `"L"`; `auto` uses `text.fill`.
   - `html-strokes`: SVG `stroke-width` dictionary in character units.
   - `fill`: fill for closed shapes in CeTZ rendering (default `none`).
+  - `arrows`: `true` (default) / `auto` enables vector arrowheads, `false` /
+    `none` leaves them as raw text, or a dictionary overriding `DEFAULT_ARROWS`
+    (`big`, `small`, and CeTZ-only `stroke`, `outline-fill`).
 ]
 
 #api-entry("boxdraw-style(extra: \"\") -> content")[
@@ -304,16 +361,22 @@ and `color` to match your site's theme). Because SVG strokes use
   Default SVG stroke-width dictionary (`T`, `R`, `L`: `0.12`; `B`: `0.24`).
 ]
 
-#api-entry("boxdraw-parse(txt, sep, cellw, cellh) -> dictionary")[
-  Low-level parser returning `(grid: array, draw: array)`. Useful if you want
-  to build a custom renderer on top of BoxDraw's line-tracing algorithm.
+#api-entry("DEFAULT_ARROWS: dictionary")[
+  Default arrowhead configuration: `big: (length: 1.0, width: 0.9)`,
+  `small: (length: 0.68, width: 0.62)`, `stroke: auto`, `outline-fill: none`.
 ]
 
-#api-entry("boxdraw-cetz(parsed, cellw, cellh, strokes: DEFAULT_STROKES, fill: none) -> content")[
+#api-entry("boxdraw-parse(txt, sep, cellw, cellh, arrows: true) -> dictionary")[
+  Low-level parser returning `(grid: array, draw: array, arrows: array)`. Useful
+  if you want to build a custom renderer on top of BoxDraw's line-tracing and
+  arrowhead geometry algorithm.
+]
+
+#api-entry("boxdraw-cetz(parsed, cellw, cellh, strokes: DEFAULT_STROKES, fill: none, arrows: DEFAULT_ARROWS) -> content")[
   Low-level CeTZ renderer consuming the output of `boxdraw-parse`.
 ]
 
-#api-entry("boxdraw-html(text, parsed, line-height, strokes: DEFAULT_HTML_STROKES) -> content")[
+#api-entry("boxdraw-html(text, parsed, line-height, strokes: DEFAULT_HTML_STROKES, arrows: true) -> content")[
   Low-level HTML+SVG renderer consuming the original text and `boxdraw-parse` output.
 ]
 
@@ -321,12 +384,20 @@ and `color` to match your site's theme). Because SVG strokes use
   Mapping of all supported Unicode box-drawing characters to their LURD edge descriptors.
 ]
 
+#api-entry("ARROWS: dictionary")[
+  Mapping of all supported Unicode triangle and pointer arrowhead characters to
+  `(dir, size, filled)` descriptors.
+]
+
 = Supported Characters
 
 `boxdraw` supports all light, heavy, double, and mixed single/heavy and
 single/double box-drawing characters from the Unicode Box Drawing block
-(`U+2500`–`U+256C`). Any other character (letters, arrows such as `▶`/`▼`,
-punctuation, emojis, etc.) is preserved as text in the monospace grid.
+(`U+2500`–`U+256C`), as well as big/small filled and outlined triangle
+arrowheads (and left/right pointer aliases) from Geometric Shapes
+(`U+25B2`–`U+25C5`). Any other character (letters, punctuation, emojis, etc.)
+is preserved as text in the monospace grid; pass `arrows: false` to keep
+arrowhead characters as raw text too.
 
 #let groups = (
   ("Light", "─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ ╴ ╵ ╶ ╷"),
@@ -334,6 +405,10 @@ punctuation, emojis, etc.) is preserved as text in the monospace grid.
   ("Light / Heavy", "╾ ╼ ╿ ╽ ┍ ┎ ┑ ┒ ┕ ┖ ┙ ┚ ┝ ┞ ┟ ┠ ┡ ┢ ┥ ┦ ┧ ┨ ┩ ┪ ┭ ┮ ┯ ┰ ┱ ┲ ┵ ┶ ┷ ┸ ┹ ┺ ┽ ┾ ┿ ╀ ╁ ╂ ╃ ╄ ╅ ╆ ╇ ╈ ╉ ╊"),
   ("Double", "═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬"),
   ("Single / Double", "╒ ╓ ╕ ╖ ╘ ╙ ╛ ╜ ╞ ╟ ╡ ╢ ╤ ╥ ╧ ╨ ╪ ╫"),
+  ("Arrowheads (big filled)", "▲ ▶ ▼ ◀  (aliases: ► ◄)"),
+  ("Arrowheads (big outlined)", "△ ▷ ▽ ◁  (aliases: ▻ ◅)"),
+  ("Arrowheads (small filled)", "▴ ▸ ▾ ◂"),
+  ("Arrowheads (small outlined)", "▵ ▹ ▿ ◃"),
 )
 
 #table(
