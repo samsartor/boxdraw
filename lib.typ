@@ -1,3 +1,7 @@
+// =========================================================
+// BoxDraw library from https://github.com/samsartor/boxdraw
+// =========================================================
+
 #import "@preview/cetz:0.5.2"
 
 // Adapted from https://github.com/MarkLodato/js-boxdrawing
@@ -96,7 +100,7 @@
     let (di, dj, inn) = DIRS.at(out)
     if style == "R" { (0.5*dj*sep, -0.5*di*sep) }
     else if style == "L" { (-0.5*dj*sep, 0.5*di*sep) }
-    else { (0pt, 0pt) }
+    else { (0.0*sep, 0.0*sep) }
   }
 
   let nodes = ()
@@ -286,6 +290,13 @@
   B: (paint: black, thickness: 2pt),
 )
 
+#let DEFAULT_HTML_STROKES = (
+  T: 0.12,
+  R: 0.12,
+  L: 0.12,
+  B: 0.24,
+)
+
 #let boxdraw-cetz(
   // The parsed data to draw
   (grid: x, draw: w),
@@ -320,19 +331,100 @@
   }
 })
 
+#let _boxdraw-html-text(text) = text.split("\n").map(line => {
+  line.clusters().map(c => {
+    if CHARS.at(c, default: none) == none { c } else { " " }
+  }).join("")
+}).join("\n")
+
+#let _boxdraw-svg-num(n) = {
+  // Typst formats negative numbers with a typographic minus, but SVG path data
+  // and view boxes need ASCII hyphens.
+  if n < 0 { "-" + str(-n) } else { str(n) }
+}
+
+#let _boxdraw-svg-path(points) = {
+  points.enumerate().map(((idx, point)) => {
+    let (i, j) = point
+    (if idx == 0 { "M " } else { "L " }) + _boxdraw-svg-num(j) + " " + _boxdraw-svg-num(i)
+  }).join(" ")
+}
+
+#let boxdraw-html(
+  // The original text. Drawing characters are replaced by spaces in the raw
+  // layer so that the raw block keeps the same footprint as the source.
+  text,
+  // The parsed data to draw
+  (grid: x, draw: w),
+  // CSS line height for the raw text and SVG grid
+  line-height,
+  // Styling for each line type, expressed in SVG user units. Strokes use
+  // `currentColor`, so they follow the surrounding text color.
+  strokes: DEFAULT_HTML_STROKES,
+) = {
+  let rows = x.len()
+  let cols = if rows == 0 { 0 } else { x.map(l => l.len()).fold(0, calc.max) }
+  let paths = {
+    for (style, ..points) in w {
+      let closed = points.last() == points.first()
+      html.elem("path", attrs: (
+        d: _boxdraw-svg-path(points),
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": _boxdraw-svg-num(strokes.at(style, default: 0.07)),
+        "stroke-linecap": "butt",
+        "stroke-linejoin": "miter",
+      ))
+    }
+  }
+
+  html.elem("div", attrs: (
+    class: "boxdraw",
+    style: "--boxdraw-cols: " + str(cols) + "; --boxdraw-rows: " + str(rows) + "; --boxdraw-line-height: " + str(line-height) + ";",
+  ), {
+    raw(_boxdraw-html-text(text), block: true)
+    html.elem("svg", attrs: (
+      class: "boxdraw-svg",
+      xmlns: "http://www.w3.org/2000/svg",
+      viewBox: _boxdraw-svg-num(-0.5) + " " + _boxdraw-svg-num(-0.5 * line-height) + " " + str(cols) + " " + _boxdraw-svg-num(rows * line-height),
+      preserveAspectRatio: "none",
+      "aria-hidden": "true",
+      focusable: "false",
+    ), paths)
+  })
+}
+
 #let boxdraw(
   text,
-  with: "cetz",
+  with: auto,
   line-height: 1.5,
-  sep: 2pt,
+  sep: auto,
   strokes: DEFAULT_STROKES,
+  html-strokes: DEFAULT_HTML_STROKES,
   fill: none,
 ) = {
-  let measured = measure(raw("oheartns"))
-  let cellw = measured.width / 8
-  let cellh = measured.height * line-height
-  let parsed = boxdraw-parse(text, sep, cellw, cellh)
-  if with == "cetz" {
+  if with == auto {
+    return context boxdraw(
+      text,
+      with: if target() == "html" { "html" } else { "cetz" },
+      line-height: line-height,
+      sep: sep,
+      strokes: strokes,
+      html-strokes: html-strokes,
+      fill: fill,
+    )
+  } else if with == "html" {
+    let cellw = 1
+    let cellh = line-height
+    let html-sep = if sep == auto { 0.14 } else { sep }
+    let parsed = boxdraw-parse(text, html-sep, cellw, cellh)
+    boxdraw-html(text, parsed, line-height, strokes: html-strokes)
+  } else if with == "cetz" {
+    let measured = measure(raw("oheartns"))
+    let cellw = measured.width / 8
+    let cellh = measured.height * line-height
+    let cetz-sep = if sep == auto { 2pt } else { sep }
+    let parsed = boxdraw-parse(text, cetz-sep, cellw, cellh)
     boxdraw-cetz(parsed, cellw, cellh, strokes: strokes, fill: fill)
   } else {
     assert(false, "Unknown drawing option: " + with)
